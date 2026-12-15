@@ -31,7 +31,13 @@ html,body{margin:0;background:var(--bg);color:var(--text);
 header{position:sticky;top:0;z-index:5;background:var(--accent);color:var(--accent-ink);
   padding:calc(env(safe-area-inset-top) + 12px) 16px 12px;display:flex;align-items:center;gap:10px}
 header h1{font-size:18px;margin:0;font-weight:650;letter-spacing:.2px}
-header small{opacity:.8;margin-left:auto;font-size:12px}
+header small{opacity:.85;margin-left:auto;font-size:12px;text-align:right;line-height:1.25}
+.hbtn{background:transparent;border:1px solid currentColor;color:inherit;border-radius:10px;min-width:40px;min-height:40px;font-size:20px;cursor:pointer;opacity:.9}
+.hbtn.spin{animation:spin 1s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+.setup{border-color:var(--accent);background:var(--accent-soft)}
+.status{font-size:14px;margin:10px 0 0}
+.status.err{color:var(--danger)}
 main{max-width:760px;margin:0 auto;padding:12px 16px calc(90px + env(safe-area-inset-bottom))}
 .tab{display:none}.tab.active{display:block}
 .card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px;margin:0 0 12px;box-shadow:var(--shadow)}
@@ -117,11 +123,17 @@ nav button.active{color:var(--accent);font-weight:650}
   <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 2h12v20l-3-2-3 2-3-2-3 2z"/><path d="M9 7h6M9 11h6M9 15h4"/></svg>
   <h1 id="hdrTitle">Capturar factura</h1>
   <small id="hdrInfo"></small>
+  <button class="hbtn" id="btnSync" type="button" aria-label="Actualizar datos del equipo" title="Actualizar">↻</button>
 </header>
 
 <main>
 <!-- ============ CAPTURAR ============ -->
 <section id="tab-capturar" class="tab active">
+  <div class="card setup hidden" id="setupCard">
+    <h2>Conéctate a tu equipo</h2>
+    <p class="muted" style="margin:0 0 10px">Para que todos vean las facturas que suben los demás, ingresa tu nombre y el código del equipo una sola vez.</p>
+    <button class="btn primary" type="button" id="goSetup" style="width:100%">Configurar ahora</button>
+  </div>
   <div class="card" id="captureCard">
     <div class="btn-row">
       <label class="btn primary big"><input type="file" accept="image/*" capture="environment" id="inCam" hidden>📷 Tomar foto</label>
@@ -236,6 +248,23 @@ nav button.active{color:var(--accent);font-weight:650}
 
 <!-- ============ AJUSTES ============ -->
 <section id="tab-ajustes" class="tab">
+  <div class="card" id="teamCard">
+    <h2>Equipo</h2>
+    <p class="muted" style="margin:0">Todos los que usen el mismo código de equipo comparten facturas, proyectos y centros de costo.</p>
+    <label class="f" for="cName">Tu nombre</label>
+    <input id="cName" placeholder="Ej: Juan Pérez" autocomplete="name">
+    <label class="f" for="cKey">Código de equipo</label>
+    <input id="cKey" placeholder="Te lo entrega el administrador" autocomplete="off" autocapitalize="none" spellcheck="false">
+    <details style="margin-top:8px"><summary class="muted" style="cursor:pointer">Avanzado</summary>
+      <label class="f" for="cUrl">Dirección del servidor</label>
+      <input id="cUrl" placeholder="https://script.google.com/macros/s/…/exec" autocapitalize="none" spellcheck="false">
+    </details>
+    <div class="btn-row" style="margin-top:12px">
+      <button class="btn primary" id="btnConnect" type="button" style="flex:2">Conectar</button>
+      <button class="btn hidden" id="btnDisconnect" type="button" style="flex:1">Desconectar</button>
+    </div>
+    <p class="status" id="teamStatus"></p>
+  </div>
   <div class="card">
     <h2>Proyectos</h2>
     <div class="row" style="gap:8px"><input id="newProj" placeholder="Nombre del proyecto" style="flex:3"><button class="btn primary" id="addProj" type="button" style="flex:1">Agregar</button></div>
@@ -248,12 +277,12 @@ nav button.active{color:var(--accent);font-weight:650}
   </div>
   <div class="card">
     <h2>Respaldo de datos</h2>
-    <p class="muted">Los datos se guardan solo en este celular. Haz un respaldo de vez en cuando o para pasarlos a otro equipo.</p>
+    <p class="muted">Con el equipo conectado, los datos quedan en la planilla compartida de Google. El respaldo descarga una copia; restaurar sube esas facturas al equipo.</p>
     <div class="btn-row">
       <button class="btn" id="btnBackup" type="button" style="flex:1">Descargar respaldo</button>
       <label class="btn" style="flex:1"><input type="file" id="inRestore" accept=".json,application/json" hidden>Restaurar respaldo</label>
     </div>
-    <div class="btn-row" style="margin-top:10px"><button class="btn danger" id="btnWipe" type="button" style="flex:1">Borrar todos los datos</button></div>
+    <div class="btn-row" style="margin-top:10px"><button class="btn danger" id="btnWipe" type="button" style="flex:1">Borrar datos de este celular</button></div>
   </div>
 </section>
 </main>
@@ -321,7 +350,6 @@ function showTab(name){
   window.scrollTo(0,0);
 }
 document.querySelectorAll('nav button').forEach(b => b.addEventListener('click', () => showTab(b.dataset.tab)));
-function updateHeader(){ $('#hdrInfo').textContent = state.invoices.length + ' facturas'; }
 
 /* ================= OCR (gratis, en el dispositivo) ================= */
 let ocrWorker = null, srcCanvas = null;
@@ -625,7 +653,7 @@ $('#allocs').addEventListener('change', e => {
   if (el.value === '__new'){
     const isP = f === 'projectId';
     const name = (prompt(isP ? 'Nombre del nuevo proyecto:' : 'Nombre del nuevo centro de costo:') || '').trim();
-    if (name){ const item = {id: uid(), name, active: true}; (isP ? state.projects : state.costCenters).push(item); save(); allocs[k][f] = item.id; }
+    if (name){ const item = {id: uid(), name, active: true}; queueOp({action: 'saveItem', kind: isP ? 'p' : 'c', item}); allocs[k][f] = item.id; }
     renderAllocs(); return;
   }
   if (f === 'monto'){ allocs[k].monto = toInt(el.value); el.value = allocs[k].monto ? NUM.format(allocs[k].monto) : ''; updateAllocSum(); }
@@ -666,12 +694,12 @@ $('#form').addEventListener('submit', e => {
     id: editingId || uid(), pago, fecha: $('#fFecha').value, folio, rut, proveedor: $('#fProv').value.trim(),
     neto: neto || total, iva, total, detalle: $('#fDet').value.trim(), nota: $('#fNota').value.trim(),
     allocs: allocs.map(a => ({projectId: a.projectId, ccId: a.ccId || '', monto: a.monto || 0})),
+    usuario: editingId ? (state.invoices.find(x => x.id === editingId) || {}).usuario || cfg.name || '' : cfg.name || '',
     createdAt: editingId ? (state.invoices.find(x => x.id === editingId) || {}).createdAt || Date.now() : Date.now(),
     updatedAt: Date.now()
   };
-  const i = state.invoices.findIndex(x => x.id === inv.id);
-  if (i >= 0) state.invoices[i] = inv; else state.invoices.push(inv);
-  save(); updateHeader(); refreshProvList();
+  queueOp({action: 'saveInvoice', invoice: inv});
+  updateHeader(); refreshProvList();
   const wasEdit = !!editingId; closeForm();
   toast(wasEdit ? 'Factura actualizada' : 'Factura guardada ✓');
   if (wasEdit) showTab('facturas');
@@ -679,7 +707,7 @@ $('#form').addEventListener('submit', e => {
 $('#btnCancel').addEventListener('click', () => { const wasEdit = !!editingId; closeForm(); if (wasEdit) showTab('facturas'); });
 $('#btnDelete').addEventListener('click', () => {
   if (!editingId || !confirm('¿Eliminar esta factura? No se puede deshacer.')) return;
-  state.invoices = state.invoices.filter(x => x.id !== editingId); save(); updateHeader(); closeForm(); toast('Factura eliminada'); showTab('facturas');
+  queueOp({action: 'deleteInvoice', id: editingId}); updateHeader(); closeForm(); toast('Factura eliminada'); showTab('facturas');
 });
 function refreshProvList(){
   const names = [...new Set(state.invoices.map(i => i.proveedor).filter(Boolean))].sort();
@@ -711,7 +739,7 @@ function listFiltered(){
   const q = deacc($('#lQ').value.trim().toLowerCase()), pj = $('#lProj').value;
   return state.invoices.filter(inv => inRange(inv, r))
     .filter(inv => !pj || inv.allocs.some(a => a.projectId === pj))
-    .filter(inv => !q || deacc([inv.proveedor, inv.rut, inv.folio, inv.detalle, inv.pago, inv.nota, ...inv.allocs.map(a => projName(a.projectId) + ' ' + ccName(a.ccId))].join(' ').toLowerCase()).includes(q))
+    .filter(inv => !q || deacc([inv.proveedor, inv.rut, inv.folio, inv.detalle, inv.pago, inv.usuario, inv.nota, ...inv.allocs.map(a => projName(a.projectId) + ' ' + ccName(a.ccId))].join(' ').toLowerCase()).includes(q))
     .sort((a, b) => (b.fecha || '').localeCompare(a.fecha || '') || (b.createdAt||0) - (a.createdAt||0));
 }
 function renderList(){
@@ -726,6 +754,7 @@ function renderList(){
       <div class="top"><span>${esc(inv.proveedor || 'Proveedor sin nombre')}</span><span class="money">${money(inv.total)}</span></div>
       <div class="sub"><span>${fmtDate(inv.fecha)}${inv.folio ? ' · N° ' + esc(inv.folio) : ''}${inv.pago ? ' · ' + esc(inv.pago) : ''}</span><span>${esc(inv.rut || '')}</span></div>
       <div>${inv.allocs.map(a => `<span class="chip">${esc(projName(a.projectId))}${a.ccId ? ' · ' + esc(ccName(a.ccId)) : ''}</span>`).join('')}</div>
+      ${inv.usuario ? `<div class="muted" style="margin-top:4px">Ingresada por ${esc(inv.usuario)}</div>` : ''}
     </button>`).join('') : '<div class="card muted">No hay facturas en este periodo. Captura una desde la pestaña “Capturar”.</div>';
 }
 ['#lPer','#lProj','#lFrom','#lTo'].forEach(s => $(s).addEventListener('change', renderList));
@@ -755,7 +784,7 @@ function buildWorkbook(list){
     'Medio de pago': inv.pago || '', 'Fecha': toDate(inv.fecha), 'N° Factura': inv.folio || '', 'RUT Proveedor': inv.rut || '', 'Proveedor': inv.proveedor || '',
     'Monto Neto': inv.neto || 0, 'IVA': inv.iva || 0, 'Total': inv.total || 0,
     'Proyectos': inv.allocs.map(a => projName(a.projectId) + (a.ccId ? ' / ' + ccName(a.ccId) : '')).join('; '),
-    'Detalle': inv.detalle || '', 'Nota': inv.nota || ''
+    'Detalle': inv.detalle || '', 'Nota': inv.nota || '', 'Ingresado por': inv.usuario || ''
   }));
   XLSX.utils.book_append_sheet(wb, sheetFrom(facturas, ['Monto Neto','IVA','Total'], W), 'Facturas');
 
@@ -886,7 +915,7 @@ function addItem(kind){
   const inp = kind === 'p' ? $('#newProj') : $('#newCC'); const name = inp.value.trim(); if (!name) return;
   const arr = kind === 'p' ? state.projects : state.costCenters;
   if (arr.some(i => i.name.toLowerCase() === name.toLowerCase() && i.active !== false)) return toast('Ya existe');
-  arr.push({id: uid(), name, active: true}); save(); inp.value = ''; renderSettings(); toast('Agregado');
+  queueOp({action: 'saveItem', kind, item: {id: uid(), name, active: true}}); inp.value = ''; renderSettings(); toast('Agregado');
 }
 $('#addProj').addEventListener('click', () => addItem('p'));
 $('#addCC').addEventListener('click', () => addItem('c'));
@@ -894,15 +923,16 @@ $('#newProj').addEventListener('keydown', e => { if (e.key === 'Enter') addItem(
 $('#newCC').addEventListener('keydown', e => { if (e.key === 'Enter') addItem('c'); });
 document.querySelector('#tab-ajustes').addEventListener('click', e => {
   const b = e.target.closest('[data-act]'); if (!b) return;
-  const arr = b.dataset.kind === 'p' ? state.projects : state.costCenters, item = arr.find(i => i.id === b.dataset.id); if (!item) return;
-  if (b.dataset.act === 'ren'){ const n = (prompt('Nuevo nombre:', item.name) || '').trim(); if (n) item.name = n; }
+  const kind = b.dataset.kind, arr = kind === 'p' ? state.projects : state.costCenters, found = arr.find(i => i.id === b.dataset.id); if (!found) return;
+  const item = {...found};
+  if (b.dataset.act === 'ren'){ const n = (prompt('Nuevo nombre:', item.name) || '').trim(); if (!n) return; item.name = n; }
   else if (b.dataset.act === 'on') item.active = true;
   else if (b.dataset.act === 'del'){
-    const n = usedCount(b.dataset.kind, item.id);
+    const n = usedCount(kind, item.id);
     if (n){ if (!confirm(`“${item.name}” tiene ${n} facturas. Se ocultará de las listas pero sus facturas y reportes se mantienen. ¿Continuar?`)) return; item.active = false; }
-    else { if (!confirm(`¿Quitar “${item.name}”?`)) return; arr.splice(arr.indexOf(item), 1); }
+    else { if (!confirm(`¿Quitar “${item.name}”?`)) return; queueOp({action: 'deleteItem', kind, id: item.id}); renderSettings(); return; }
   }
-  save(); renderSettings();
+  queueOp({action: 'saveItem', kind, item}); renderSettings();
 });
 $('#btnBackup').addEventListener('click', () => {
   downloadFile(new File([JSON.stringify(state, null, 1)], 'respaldo_gastos_obra_' + todayISO() + '.json', {type: 'application/json'}));
@@ -910,18 +940,175 @@ $('#btnBackup').addEventListener('click', () => {
 $('#inRestore').addEventListener('change', async e => {
   const f = e.target.files[0]; e.target.value = ''; if (!f) return;
   try { const s = JSON.parse(await f.text()); if (!Array.isArray(s.invoices) || !Array.isArray(s.projects)) throw new Error('Archivo no válido');
-    if (!confirm(`Restaurar ${s.invoices.length} facturas y ${s.projects.length} proyectos? Se reemplazarán los datos actuales.`)) return;
-    state = s; save(); updateHeader(); refreshProvList(); renderSettings(); toast('Respaldo restaurado');
+    if (!confirm(`¿Restaurar ${s.invoices.length} facturas y ${s.projects.length} proyectos?` + (isConfigured() ? ' Se subirán a la planilla del equipo (las que ya existen se actualizan).' : ''))) return;
+    importData(s); updateHeader(); refreshProvList(); renderSettings(); toast('Respaldo restaurado');
   } catch(err){ alert('No se pudo restaurar: ' + err.message); }
 });
 $('#btnWipe').addEventListener('click', () => {
-  if (!confirm('¿Borrar TODAS las facturas, proyectos y centros de costo de este celular? Descarga un respaldo antes si lo necesitas.')) return;
-  if (prompt('Escribe BORRAR para confirmar') !== 'BORRAR') return;
-  localStorage.removeItem(LS_KEY); state = load(); updateHeader(); renderSettings(); toast('Datos borrados');
+  const msg = isConfigured()
+    ? '¿Borrar los datos guardados en este celular y desconectarlo del equipo? La planilla del equipo NO se borra.'
+    : '¿Borrar TODAS las facturas, proyectos y centros de costo de este celular? Descarga un respaldo antes si lo necesitas.';
+  if (!confirm(msg)) return;
+  if (!isConfigured() && prompt('Escribe BORRAR para confirmar') !== 'BORRAR') return;
+  [LS_KEY, CFG_KEY, OUTBOX_KEY].forEach(k => { try { localStorage.removeItem(k); } catch(e){} });
+  cfg = {url: API_URL_DEFAULT}; outbox = []; state = load(); updateHeader(); fillTeamForm(); renderSettings(); toast('Datos de este celular borrados');
 });
 
+/* ================= Equipo: datos compartidos en Google Sheets ================= */
+// Dirección del servidor (Google Apps Script). Se completa al publicar la planilla del equipo.
+const API_URL_DEFAULT = 'https://script.google.com/macros/s/AKfycbxbz02oZMwZniYj0j0clU8FlMQJdeFjVVWGZoK3dqDnFyAcQTDPxIomjVpwM5SzXSGB/exec';
+const CFG_KEY = 'gastosObra.cfg', OUTBOX_KEY = 'gastosObra.outbox';
+let cfg = {}; try { cfg = JSON.parse(localStorage.getItem(CFG_KEY)) || {}; } catch(e){}
+if (!cfg.url) cfg.url = API_URL_DEFAULT;
+let outbox = []; try { outbox = JSON.parse(localStorage.getItem(OUTBOX_KEY)) || []; } catch(e){}
+let lastSync = 0, syncErr = '', syncRun = null;
+const saveCfg = () => { try { localStorage.setItem(CFG_KEY, JSON.stringify(cfg)); } catch(e){} };
+const saveOutbox = () => { try { localStorage.setItem(OUTBOX_KEY, JSON.stringify(outbox)); } catch(e){} };
+const isConfigured = () => !!(cfg.url && cfg.key && cfg.name);
+
+function applyOp(s, op){
+  if (op.action === 'saveInvoice'){ const i = s.invoices.findIndex(x => x.id === op.invoice.id); if (i >= 0) s.invoices[i] = op.invoice; else s.invoices.push(op.invoice); }
+  else if (op.action === 'deleteInvoice') s.invoices = s.invoices.filter(x => x.id !== op.id);
+  else if (op.action === 'saveItem'){ const arr = op.kind === 'p' ? s.projects : s.costCenters; const i = arr.findIndex(x => x.id === op.item.id); if (i >= 0) arr[i] = op.item; else arr.push(op.item); }
+  else if (op.action === 'deleteItem'){ const k = op.kind === 'p' ? 'projects' : 'costCenters'; s[k] = s[k].filter(x => x.id !== op.id); }
+}
+/* Todo cambio se aplica al tiro en el celular y se envía al equipo (si no hay señal, queda en cola) */
+function queueOp(op){
+  applyOp(state, op); save();
+  if (isConfigured()){ outbox.push(op); saveOutbox(); sync(); }
+}
+function importData(s){
+  const ops = [];
+  (s.projects || []).forEach(item => ops.push({action: 'saveItem', kind: 'p', item}));
+  (s.costCenters || []).forEach(item => ops.push({action: 'saveItem', kind: 'c', item}));
+  (s.invoices || []).forEach(invoice => ops.push({action: 'saveInvoice', invoice: {...invoice, usuario: invoice.usuario || cfg.name || ''}}));
+  ops.forEach(op => applyOp(state, op)); save();
+  if (isConfigured()){ outbox.push(...ops); saveOutbox(); sync(); }
+}
+function normalize(d){
+  d = d || {};
+  return {
+    projects: Array.isArray(d.projects) ? d.projects : [],
+    costCenters: Array.isArray(d.costCenters) ? d.costCenters : [],
+    invoices: (Array.isArray(d.invoices) ? d.invoices : []).map(i => ({...i, allocs: Array.isArray(i.allocs) ? i.allocs : []}))
+  };
+}
+async function api(body, url, key){
+  const r = await fetch(url || cfg.url, {method: 'POST', body: JSON.stringify({key: key || cfg.key, ...body}), redirect: 'follow'});
+  if (!r.ok) throw new Error('El servidor respondió ' + r.status);
+  const j = await r.json();
+  if (!j.ok) throw new Error(j.error || 'Error del servidor');
+  return normalize(j.data);
+}
+function sync(){
+  if (!isConfigured()) return Promise.resolve();
+  if (syncRun){ syncRun.again = true; return syncRun.p; }
+  const run = {again: false};
+  syncRun = run;
+  setSyncStatus(true);
+  run.p = (async () => {
+    do {
+      run.again = false;
+      try {
+        const sent = outbox.slice(0, 40);
+        const data = await api({action: 'sync', ops: sent});
+        outbox.splice(0, sent.length); saveOutbox();
+        state = data; outbox.forEach(op => applyOp(state, op)); save();
+        lastSync = Date.now(); syncErr = '';
+        if (outbox.length) run.again = true;
+      } catch(e){
+        syncErr = (navigator.onLine === false || e instanceof TypeError) ? 'Sin conexión' : (e.message || 'Error');
+      }
+    } while (run.again && !syncErr);
+    syncRun = null;
+    setSyncStatus(false); refreshViews();
+  })();
+  return run.p;
+}
+function setSyncStatus(busy){
+  $('#btnSync').classList.toggle('spin', !!busy);
+  $('#btnSync').classList.toggle('hidden', !isConfigured());
+  updateHeader();
+  const el = $('#teamStatus'); if (!el) return;
+  el.classList.toggle('err', !!syncErr);
+  if (!isConfigured()) el.textContent = 'No conectado: los datos quedan solo en este celular.';
+  else if (busy) el.textContent = 'Sincronizando…';
+  else if (syncErr) el.textContent = `⚠ ${syncErr}.` + (outbox.length ? ` ${outbox.length} cambios pendientes; se enviarán al recuperar la conexión.` : '');
+  else el.textContent = `✓ Conectado como ${cfg.name} · actualizado ${lastSync ? new Date(lastSync).toLocaleTimeString('es-CL', {hour:'2-digit', minute:'2-digit', hour12:false}) : '—'}`;
+}
+function updateHeader(){
+  const n = state.invoices.length;
+  let s = n + (n === 1 ? ' factura' : ' facturas');
+  if (isConfigured()) s += '<br>' + (syncErr ? '⚠ ' + (outbox.length ? outbox.length + ' pendientes' : 'sin conexión') : esc(cfg.name));
+  $('#hdrInfo').innerHTML = s;
+  $('#setupCard').classList.toggle('hidden', isConfigured());
+}
+function refreshViews(){
+  refreshProvList();
+  const active = (document.querySelector('.tab.active') || {}).id;
+  if (active === 'tab-facturas') renderList();
+  if (active === 'tab-dashboard') renderDash();
+  if (active === 'tab-ajustes') renderSettings();
+  if (active === 'tab-capturar' && !$('#form').classList.contains('hidden')) {
+    // mantener lo que el usuario está escribiendo; solo refrescar listas de proyectos
+    renderAllocs();
+  }
+}
+function fillTeamForm(){
+  $('#cName').value = cfg.name || ''; $('#cKey').value = cfg.key || ''; $('#cUrl').value = cfg.url || '';
+  $('#btnDisconnect').classList.toggle('hidden', !isConfigured());
+  $('#btnConnect').textContent = isConfigured() ? 'Guardar cambios' : 'Conectar';
+  setSyncStatus(false);
+}
+async function connect(){
+  const name = $('#cName').value.trim(), key = $('#cKey').value.trim(), url = ($('#cUrl').value.trim() || API_URL_DEFAULT);
+  if (!name) return toast('Escribe tu nombre');
+  if (!key) return toast('Escribe el código de equipo');
+  if (!url) return toast('Falta la dirección del servidor (Avanzado)');
+  const btn = $('#btnConnect'); btn.disabled = true; btn.textContent = 'Conectando…';
+  let server;
+  try { server = await api({action: 'sync', ops: []}, url, key); }
+  catch(e){ btn.disabled = false; btn.textContent = isConfigured() ? 'Guardar cambios' : 'Conectar'; return alert('No se pudo conectar: ' + e.message); }
+  const firstTime = !cfg.migrated || cfg.key !== key;
+  cfg = {...cfg, name, key, url};
+  // primera conexión: ofrecer subir lo que este celular tenía guardado
+  const ops = [];
+  if (firstTime && state.invoices.length && confirm(`Este celular tiene ${state.invoices.length} facturas guardadas solo aquí. ¿Subirlas para que el equipo las vea?`)){
+    const mapP = {}, mapC = {};
+    const usedP = new Set(), usedC = new Set();
+    state.invoices.forEach(inv => inv.allocs.forEach(a => { usedP.add(a.projectId); if (a.ccId) usedC.add(a.ccId); }));
+    // se suben solo los proyectos/centros usados; los de igual nombre se unen con los del equipo
+    const match = (arr, srv, map, kind) => arr.filter(it => kind === 'p' ? usedP.has(it.id) : usedC.has(it.id)).forEach(it => {
+      const s = srv.find(x => x.name.trim().toLowerCase() === it.name.trim().toLowerCase());
+      if (s) map[it.id] = s.id; else { map[it.id] = it.id; ops.push({action: 'saveItem', kind, item: it}); }
+    });
+    match(state.projects, server.projects, mapP, 'p'); match(state.costCenters, server.costCenters, mapC, 'c');
+    state.invoices.forEach(inv => ops.push({action: 'saveInvoice', invoice: {...inv, usuario: inv.usuario || name,
+      allocs: inv.allocs.map(a => ({...a, projectId: mapP[a.projectId] || a.projectId, ccId: a.ccId ? (mapC[a.ccId] || a.ccId) : ''}))}}));
+  }
+  cfg.migrated = true; saveCfg();
+  state = server; outbox = ops; ops.forEach(op => applyOp(state, op)); save(); saveOutbox();
+  lastSync = Date.now(); syncErr = '';
+  btn.disabled = false; fillTeamForm(); refreshViews();
+  if (outbox.length) await sync();
+  toast('Conectado al equipo ✓');
+}
+$('#btnConnect').addEventListener('click', connect);
+$('#btnDisconnect').addEventListener('click', () => {
+  if (outbox.length && !confirm(`Hay ${outbox.length} cambios que aún no llegan al equipo y se perderán. ¿Desconectar igual?`)) return;
+  if (!outbox.length && !confirm('¿Desconectar este celular del equipo? La planilla del equipo no se borra.')) return;
+  cfg = {url: cfg.url}; outbox = []; saveCfg(); saveOutbox(); syncErr = '';
+  fillTeamForm(); toast('Desconectado');
+});
+$('#btnSync').addEventListener('click', () => sync().then(() => toast(syncErr ? '⚠ ' + syncErr : 'Datos actualizados')));
+$('#goSetup').addEventListener('click', () => { showTab('ajustes'); setTimeout(() => $('#cName').focus(), 100); });
+// actualización automática: al abrir, al volver a la app, al recuperar señal y cada minuto
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') sync(); });
+window.addEventListener('online', () => sync());
+setInterval(() => { if (document.visibilityState === 'visible') sync(); }, 60000);
+
 /* ================= Inicio ================= */
-updateHeader(); refreshProvList();
+fillTeamForm(); updateHeader(); refreshProvList(); sync();
 if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
   navigator.serviceWorker.register('sw.js').catch(() => {});
 }
